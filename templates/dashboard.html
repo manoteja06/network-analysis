@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Network Traffic Overview</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #f6f3ed;
+      --surface: #fffdf8;
+      --surface-2: #f2ede4;
+      --border: #ded7cb;
+      --text: #1e2630;
+      --muted: #6d7684;
+      --head: #101723;
+      --accent: #0e7aa8;
+      --accent-2: #167a61;
+      --warn: #b66a22;
+      --red: #c34d4d;
+      --shadow: 0 18px 40px rgba(17, 24, 39, .06);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'IBM Plex Sans', sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at top left, rgba(14, 122, 168, 0.12), transparent 28%),
+        radial-gradient(circle at top right, rgba(22, 122, 97, 0.08), transparent 22%),
+        linear-gradient(180deg, #fbfaf6 0%, var(--bg) 100%);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: .26;
+      background-image:
+        linear-gradient(rgba(255,255,255,.55) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,.5) 1px, transparent 1px);
+      background-size: 24px 24px;
+      mask-image: linear-gradient(180deg, rgba(0,0,0,.55), transparent 85%);
+    }
+
+    .shell { max-width: 1500px; margin: 0 auto; padding: 18px 22px 28px; }
+    .navbar-shell, .panel {
+      background: rgba(255, 253, 248, .9);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .navbar-shell {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 18px;
+      backdrop-filter: blur(14px); position: sticky; top: 12px; z-index: 100;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .brand-mark {
+      width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center;
+      color: white; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 10px 24px rgba(14, 122, 168, .25); flex-shrink: 0;
+    }
+    .brand-copy h1 { margin: 0; font-size: 1.05rem; font-weight: 700; color: var(--head); }
+    .brand-copy p { margin: 2px 0 0; font-size: .82rem; color: var(--muted); }
+    .nav-links { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    .nav-links a {
+      text-decoration: none; color: var(--text); border: 1px solid var(--border); background: var(--surface); border-radius: 999px;
+      padding: 8px 14px; font-family: 'IBM Plex Mono', monospace; font-size: .72rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase;
+      transition: transform .18s ease, box-shadow .18s ease, background .18s ease;
+    }
+    .nav-links a:hover, .nav-links a.active { transform: translateY(-1px); box-shadow: var(--shadow); background: rgba(14, 122, 168, .08); color: var(--accent); border-color: rgba(14, 122, 168, .22); }
+
+    .status-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 18px 0 0; padding: 14px 16px;
+      background: rgba(255, 253, 248, .88); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow);
+    }
+    .status-label { font-size: .7rem; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); font-weight: 700; margin-bottom: 4px; }
+    .status-copy { font-size: .96rem; font-weight: 600; color: var(--head); line-height: 1.4; }
+    .status-pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; font-size: .84rem; font-weight: 700; border: 1px solid transparent; }
+    .status-pill.connected { background: rgba(22, 122, 97, .12); color: #167a61; border-color: rgba(22, 122, 97, .18); }
+    .status-pill.disconnected { background: rgba(195, 77, 77, .12); color: #c34d4d; border-color: rgba(195, 77, 77, .18); }
+
+    .grid { display: grid; gap: 16px; margin-top: 18px; }
+    .summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .summary-card {
+      background: linear-gradient(180deg, rgba(255,255,255,.92), rgba(242,237,228,.72)); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; overflow: hidden; position: relative;
+    }
+    .summary-card::before { content: ''; position: absolute; inset: 0 auto auto 0; width: 100%; height: 3px; background: var(--accent); }
+    .summary-card .title { font-size: .66rem; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); margin-bottom: 8px; font-weight: 700; }
+    .summary-card .value { font-family: 'IBM Plex Mono', monospace; font-size: 1.03rem; font-weight: 600; color: var(--head); line-height: 1.35; word-break: break-word; }
+    .summary-card .sub { font-size: .72rem; color: var(--muted); margin-top: 5px; }
+
+    .panel-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px;
+      border-bottom: 1px solid var(--border); background: linear-gradient(180deg, rgba(242, 237, 228, .65), rgba(255,255,255,0));
+    }
+    .panel-head h2 { margin: 0; font-size: .86rem; font-weight: 700; color: var(--head); letter-spacing: .04em; text-transform: uppercase; }
+    .panel-body { padding: 16px 18px 18px; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .chart-box { position: relative; height: 260px; }
+    .chart-box.large { height: 300px; }
+    .chart-box.small { height: 180px; }
+    .doughnut-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .chart-card { background: rgba(255,255,255,.58); border: 1px solid var(--border); border-radius: 16px; padding: 14px; }
+    .chart-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+    .chart-title h3 { margin: 0; font-size: .8rem; font-weight: 700; color: var(--head); }
+    .legend { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-top: 10px; }
+    .legend-item { display: flex; align-items: center; gap: 8px; font-family: 'IBM Plex Mono', monospace; font-size: .74rem; color: var(--text); }
+    .legend-color { width: 11px; height: 11px; border-radius: 4px; flex-shrink: 0; }
+
+    table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+    thead tr { background: var(--surface-2); }
+    th {
+      text-align: left; padding: 10px 12px; font-family: 'IBM Plex Mono', monospace; font-size: .64rem; font-weight: 700; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); white-space: nowrap;
+    }
+    td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; font-family: 'IBM Plex Mono', monospace; font-size: .77rem; color: var(--text); }
+    tbody tr:last-child td { border-bottom: 0; }
+    tbody tr:hover td { background: rgba(14, 122, 168, .03); }
+    .ip { color: var(--accent); }
+    .dim { color: var(--muted); }
+    .badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .badge-soft {
+      display: inline-flex; align-items: center; justify-content: center; min-width: 30px; padding: 4px 8px; border-radius: 999px;
+      font-family: 'IBM Plex Mono', monospace; font-size: .65rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+      background: rgba(14, 122, 168, .08); color: var(--accent); border: 1px solid rgba(14, 122, 168, .15);
+    }
+    .btn-soft {
+      border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 10px; padding: 8px 12px;
+      font-family: 'IBM Plex Mono', monospace; font-size: .72rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase;
+      text-decoration: none; transition: transform .18s ease, box-shadow .18s ease, background .18s ease;
+    }
+    .btn-soft:hover { transform: translateY(-1px); box-shadow: var(--shadow); background: #fff; color: var(--text); }
+    .section-label {
+      display: flex; align-items: center; gap: 8px; font-family: 'IBM Plex Mono', monospace; font-size: .66rem; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); margin: 6px 0 2px;
+    }
+    .section-label::after { content: ''; height: 1px; flex: 1; background: var(--border); }
+    .recent-pagination { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
+    .recent-pagination .page-info { color: var(--muted); font-size: .84rem; }
+    .pager-btn {
+      border: 1px solid rgba(14, 122, 168, .25);
+      background: linear-gradient(135deg, rgba(14, 122, 168, .14), rgba(22, 122, 97, .12));
+      color: var(--accent);
+      border-radius: 12px;
+      padding: 8px 14px;
+      min-width: 84px;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .72rem;
+      font-weight: 700;
+      letter-spacing: .05em;
+      text-transform: uppercase;
+      transition: transform .18s ease, box-shadow .18s ease, background .18s ease, color .18s ease;
+    }
+    .pager-btn:hover:not(:disabled) {
+      transform: translateY(-1px);
+      box-shadow: 0 10px 22px rgba(14, 122, 168, .16);
+      background: linear-gradient(135deg, rgba(14, 122, 168, .18), rgba(22, 122, 97, .15));
+      color: #0a5e80;
+    }
+    .pager-btn:focus-visible {
+      outline: 2px solid rgba(14, 122, 168, .45);
+      outline-offset: 2px;
+    }
+    .pager-btn:disabled {
+      opacity: .45;
+      cursor: not-allowed;
+      transform: none;
+      box-shadow: none;
+      background: rgba(136, 146, 165, .18);
+      border-color: rgba(136, 146, 165, .24);
+      color: #8a93a2;
+    }
+
+    @media (max-width: 1180px) {
+      .summary-grid, .two-col { grid-template-columns: 1fr 1fr; }
+      .doughnut-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @media (max-width: 760px) {
+      .shell { padding: 12px; }
+      .navbar-shell { position: static; }
+      .summary-grid, .two-col { grid-template-columns: 1fr; }
+      .doughnut-grid { grid-template-columns: 1fr; }
+      .status-bar { flex-direction: column; align-items: flex-start; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="navbar-shell">
+      <div class="brand">
+        <div class="brand-mark"><i class="bi bi-shield-lock-fill"></i></div>
+        <div class="brand-copy">
+          <h1>Network Traffic Analysis</h1>
+          <p>Overview page for capture-level trends</p>
+        </div>
+      </div>
+      <div class="nav-links">
+        <a href="/">Home</a>
+        <a class="active" href="/dashboard">Overview</a>
+        <a href="/details">Details</a>
+      </div>
+    </div>
+
+    <div class="status-bar">
+      <div>
+        <div class="status-label">Elasticsearch Status</div>
+        <div class="status-copy">{{ elastic_message }}</div>
+      </div>
+      <div class="status-pill {% if elastic_connected %}connected{% else %}disconnected{% endif %}">
+        {% if elastic_connected %}
+        <i class="bi bi-check-circle-fill"></i>
+        <span>Connected</span>
+        {% else %}
+        <i class="bi bi-x-circle-fill"></i>
+        <span>Not Connected</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Capture Summary</h2>
+        </div>
+        <div class="panel-body">
+          <div id="summaryCards" class="summary-grid"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Attack Flow</h2>
+          <span class="badge-soft" id="flowBadge">0 hops</span>
+        </div>
+        <div class="panel-body"><div id="flow"></div></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Network Traffic Doughnut Breakdown</h2></div>
+        <div class="panel-body">
+          <div class="doughnut-grid">
+            <div class="chart-card">
+              <div class="chart-title"><h3>Transport</h3></div>
+              <div class="chart-box small"><canvas id="transportChart"></canvas></div>
+              <div class="legend" id="transportLegend"></div>
+            </div>
+            <div class="chart-card">
+              <div class="chart-title"><h3>Application</h3></div>
+              <div class="chart-box small"><canvas id="applicationChart"></canvas></div>
+              <div class="legend" id="applicationLegend"></div>
+            </div>
+            <div class="chart-card">
+              <div class="chart-title"><h3>Direction</h3></div>
+              <div class="chart-box small"><canvas id="directionChart"></canvas></div>
+              <div class="legend" id="directionLegend"></div>
+            </div>
+            <div class="chart-card">
+              <div class="chart-title"><h3>DNS Domains</h3></div>
+              <div class="chart-box small"><canvas id="dnsChart"></canvas></div>
+              <div class="legend" id="dnsLegend"></div>
+            </div>
+            <div class="chart-card">
+              <div class="chart-title"><h3>URL Domains</h3></div>
+              <div class="chart-box small"><canvas id="urlChart"></canvas></div>
+              <div class="legend" id="urlLegend"></div>
+            </div>
+            <div class="chart-card">
+              <div class="chart-title"><h3>SSL Servers</h3></div>
+              <div class="chart-box small"><canvas id="sslChart"></canvas></div>
+              <div class="legend" id="sslLegend"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Session Timeline</h2></div>
+        <div class="panel-body">
+          <div class="chart-card">
+            <div class="chart-box large"><canvas id="timeSeriesChart"></canvas></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Recent Connections</h2>
+          <span class="badge-soft" id="recentCountLabel">0 rows</span>
+        </div>
+        <div class="panel-body table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Timestamp</th><th>Source IP</th><th>Dest IP</th><th>Protocol</th><th>Service</th><th>Duration</th><th>Bytes</th><th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="recentConnections"></tbody>
+          </table>
+          <div class="recent-pagination d-none" id="recentPagination">
+            <div class="page-info" id="recentPageInfo">Page 1 of 1</div>
+            <div class="badges">
+              <button class="btn-soft pager-btn" id="recentPrevBtn" type="button">Prev</button>
+              <button class="btn-soft pager-btn" id="recentNextBtn" type="button">Next</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const VIVID_PALETTES = {
+      transport: ['#42a5f5', '#ffb300', '#8e24aa', '#ef5350', '#26a69a', '#66bb6a'],
+      application: ['#c77dff', '#f06292', '#ffd54f', '#ff7043', '#42a5f5', '#66bb6a', '#8d6e63', '#26a69a'],
+      direction: ['#5b8def', '#ff8f2b', '#8e8e8e', '#26c6da'],
+      dns: ['#7cb342', '#42a5f5', '#ab47bc', '#ef5350', '#ffa726', '#26c6da'],
+      url: ['#ff5e5b', '#ffb703', '#fb8500', '#8e44ad', '#2ec4b6', '#4361ee'],
+      ssl: ['#d65db1', '#4cc9f0', '#80c56c', '#9e9e9e', '#e53935', '#1dd1a1'],
+    };
+
+    function fmt(v) { return (v === null || v === undefined || v === '') ? '—' : (typeof v === 'number' ? v.toLocaleString() : String(v)); }
+    function fmtTime(v) {
+      if (!v) return '—';
+      try {
+        let date;
+        const numericValue = typeof v === 'number' ? v : (typeof v === 'string' ? Number(v) : NaN);
+        if (Number.isFinite(numericValue)) {
+          const millis = Math.abs(numericValue) > 9999999999 ? numericValue : numericValue * 1000;
+          date = new Date(millis);
+        } else {
+          date = new Date(v);
+        }
+        if (isNaN(date.getTime())) return fmt(v);
+        const day = String(date.getDate()).padStart(2, '0');
+        const month = String(date.getMonth() + 1).padStart(2, '0');
+        const year = date.getFullYear();
+        const hours24 = date.getHours();
+        const minutes = String(date.getMinutes()).padStart(2, '0');
+        const seconds = String(date.getSeconds()).padStart(2, '0');
+        const ampm = hours24 >= 12 ? 'pm' : 'am';
+        const hours12 = String(hours24 % 12 || 12).padStart(2, '0');
+        return `${day}/${month}/${year} ${hours12}:${minutes}:${seconds} ${ampm}`;
+      } catch {
+        return fmt(v);
+      }
+    }
+    function row(...cols) { return '<tr>' + cols.map(([v, c]) => `<td class="${c || ''}">${fmt(v)}</td>`).join('') + '</tr>'; }
+    function empty(cols) { return `<tr><td colspan="${cols}" class="dim">No data</td></tr>`; }
+    async function api(url) { const r = await fetch(url); if (!r.ok) throw new Error(`Request failed: ${r.status}`); return r.json(); }
+    function buildColors(count, palette) { const result = []; let seed = 0; while (result.length < count) { result.push((palette && palette[result.length]) || `hsl(${Math.round((seed * 137.508) % 360)}, 62%, 48%)`); seed += 1; } return result; }
+    function createLegend(chart, containerId) {
+      const container = $(containerId);
+      const colors = chart.data.datasets[0].backgroundColor || [];
+      container.innerHTML = chart.data.labels.map((label, index) => `<div class="legend-item"><span class="legend-color" style="background:${colors[index]}"></span><span>${label}</span></div>`).join('');
+    }
+
+    const transportChart = new Chart($('transportChart'), { type: 'doughnut', data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderWidth: 2, borderColor: '#fffdf8' }] }, options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { display: false } } } });
+    const applicationChart = new Chart($('applicationChart'), { type: 'doughnut', data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderWidth: 2, borderColor: '#fffdf8' }] }, options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { display: false } } } });
+    const directionChart = new Chart($('directionChart'), { type: 'doughnut', data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderWidth: 2, borderColor: '#fffdf8' }] }, options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { display: false } } } });
+    const dnsChart = new Chart($('dnsChart'), { type: 'doughnut', data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderWidth: 2, borderColor: '#fffdf8' }] }, options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { display: false } } } });
+    const urlChart = new Chart($('urlChart'), { type: 'doughnut', data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderWidth: 2, borderColor: '#fffdf8' }] }, options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { display: false } } } });
+    const sslChart = new Chart($('sslChart'), { type: 'doughnut', data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderWidth: 2, borderColor: '#fffdf8' }] }, options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { display: false } } } });
+    const timeSeriesChart = new Chart($('timeSeriesChart'), { type: 'line', data: { labels: [], datasets: [{ label: 'Packets', data: [], borderColor: '#0e7aa8', backgroundColor: 'rgba(14, 122, 168, .12)', fill: true, tension: .35, pointRadius: 3, pointHoverRadius: 5, pointBorderWidth: 2, pointBackgroundColor: '#fffdf8', pointBorderColor: '#0e7aa8' }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { grid: { display: false }, ticks: { autoSkip: true, maxTicksLimit: 10, minRotation: 0, maxRotation: 0, maxAlignment: 'center' } }, y: { beginAtZero: true, grid: { color: 'rgba(31, 39, 51, .07)' } } } } });
+
+    function renderSummary(summary, stats) {
+      const cards = [
+        { title: 'File Name', value: summary.file_name || stats.file_name || '—' },
+        { title: 'File ID', value: summary.file_id || stats.file_id || '—' },
+        { title: 'PCAP Packets', value: fmt(summary.total_packets ?? stats.total_packets ?? 0) },
+        { title: 'Connections', value: fmt(summary.total_connections ?? stats.total_connections ?? 0) },
+        { title: 'Bytes', value: `${(((Number(summary.total_bytes) || Number(stats.total_bytes) || 0) / 1024)).toFixed(2)} KB` },
+        { title: 'Duration', value: summary.duration_seconds != null ? `${summary.duration_seconds}s` : '—' },
+        { title: 'Start UTC', value: fmtTime(summary.start_time_utc || stats.start_time_utc) },
+        { title: 'End UTC', value: fmtTime(summary.end_time_utc || stats.end_time_utc) },
+        { title: 'Infected Host', value: summary.infected_host || stats.infected_host || '—' },
+        { title: 'Hostname', value: summary.hostname || stats.hostname || '—' },
+        { title: 'Malware Type', value: summary.malware_type || stats.malware_type || '—' },
+      ];
+      $('summaryCards').innerHTML = cards.map((item) => `<div class="summary-card"><div class="title">${item.title}</div><div class="value">${fmt(item.value)}</div>${item.sub ? `<div class="sub">${fmt(item.sub)}</div>` : ''}</div>`).join('');
+    }
+
+    function renderFlow(flow) {
+      const items = Array.isArray(flow) ? flow : [];
+      $('flowBadge').textContent = `${items.length} hops`;
+      $('flow').innerHTML = items.length ? items.map((step, index) => `${index > 0 ? '<span class="me-1">→</span>' : ''}<span class="badge-soft me-1">${fmt(step)}</span>`).join('') : '<span class="dim">No attack flow data</span>';
+    }
+
+    function renderRecentConnectionsPage(payload) {
+      const rows = Array.isArray(payload?.logs) ? payload.logs : [];
+      const page = Number(payload?.page || 1);
+      const perPage = Number(payload?.per_page || 20);
+      const total = Number(payload?.total || rows.length);
+      const totalPages = Number(payload?.total_pages || 1);
+
+      $('recentCountLabel').textContent = `${total.toLocaleString()} rows`;
+      if (rows.length === 0) {
+        $('recentConnections').innerHTML = '<tr><td colspan="8" class="dim">No data available.</td></tr>';
+        $('recentPagination').classList.add('d-none');
+        return;
+      }
+
+      $('recentConnections').innerHTML = rows.map((log) => `
+        <tr>
+          <td>${fmtTime(log['@timestamp'] || (log.ts ? new Date(log.ts * 1000).toISOString() : null))}</td>
+          <td class="ip">${fmt(log['id.orig_h'] || log.orig_h || '-')}</td>
+          <td class="ip">${fmt(log['id.resp_h'] || log.resp_h || '-')}</td>
+          <td><span class="badge-soft">${fmt(log.proto || '-')}</span></td>
+          <td class="dim">${fmt(log.service || '-')}</td>
+          <td>${typeof log.duration === 'number' ? `${log.duration.toFixed(2)}s` : '-'}</td>
+          <td>${typeof log.orig_bytes === 'number' ? `${(log.orig_bytes / 1024).toFixed(2)} KB` : '-'}</td>
+          <td><span class="badge-soft">${fmt(log.conn_state || '-')}</span></td>
+        </tr>
+      `).join('');
+
+      const pager = $('recentPagination');
+      const pageInfo = $('recentPageInfo');
+      const prevBtn = $('recentPrevBtn');
+      const nextBtn = $('recentNextBtn');
+
+      pageInfo.textContent = `Page ${page} of ${totalPages} (${perPage} rows/page)`;
+      prevBtn.disabled = page <= 1;
+      nextBtn.disabled = page >= totalPages;
+      pager.classList.toggle('d-none', total <= perPage);
+    }
+
+    let recentConnectionsPage = 1;
+    const recentConnectionsPerPage = 20;
+
+    async function loadRecentConnections(page) {
+      const safePage = Math.max(Number(page) || 1, 1);
+      const payload = await api(`/api/recent-logs/conn?page=${safePage}&per_page=${recentConnectionsPerPage}`);
+      recentConnectionsPage = Number(payload?.page || safePage);
+      renderRecentConnectionsPage(payload);
+    }
+
+    async function loadDashboardData() {
+      const data = await api('/api/stats');
+      const summary = data.summary || {};
+      renderSummary(summary, data);
+      renderFlow(summary.attack_flow || data.attack_flow || []);
+
+      await loadRecentConnections(1);
+
+      const transport = data.transport_breakdown || [];
+      const application = data.application_breakdown || [];
+      const direction = data.direction_breakdown || [];
+      const dns = data.dns_domains || data.dns_breakdown || [];
+      const url = data.url_domains || [];
+      const ssl = data.ssl_servers || [];
+      transportChart.data.labels = transport.map((item) => item.label);
+      transportChart.data.datasets[0].data = transport.map((item) => item.value);
+      transportChart.data.datasets[0].backgroundColor = buildColors(transport.length, VIVID_PALETTES.transport);
+      transportChart.update();
+
+      applicationChart.data.labels = application.map((item) => item.label);
+      applicationChart.data.datasets[0].data = application.map((item) => item.value);
+      applicationChart.data.datasets[0].backgroundColor = buildColors(application.length, VIVID_PALETTES.application);
+      applicationChart.update();
+
+      directionChart.data.labels = direction.map((item) => item.label);
+      directionChart.data.datasets[0].data = direction.map((item) => item.value);
+      directionChart.data.datasets[0].backgroundColor = buildColors(direction.length, VIVID_PALETTES.direction);
+      directionChart.update();
+
+      dnsChart.data.labels = dns.map((item) => item.label);
+      dnsChart.data.datasets[0].data = dns.map((item) => item.value);
+      dnsChart.data.datasets[0].backgroundColor = buildColors(dns.length, VIVID_PALETTES.dns);
+      dnsChart.update();
+
+      urlChart.data.labels = url.map((item) => item.label);
+      urlChart.data.datasets[0].data = url.map((item) => item.value);
+      urlChart.data.datasets[0].backgroundColor = buildColors(url.length, VIVID_PALETTES.url);
+      urlChart.update();
+
+      sslChart.data.labels = ssl.map((item) => item.label);
+      sslChart.data.datasets[0].data = ssl.map((item) => item.value);
+      sslChart.data.datasets[0].backgroundColor = buildColors(ssl.length, VIVID_PALETTES.ssl);
+      sslChart.update();
+
+      timeSeriesChart.data.labels = (data.time_series || []).map((item) => item.label);
+      timeSeriesChart.data.datasets[0].data = (data.time_series || []).map((item) => item.value);
+      timeSeriesChart.update();
+
+      createLegend(transportChart, 'transportLegend');
+      createLegend(applicationChart, 'applicationLegend');
+      createLegend(directionChart, 'directionLegend');
+      createLegend(dnsChart, 'dnsLegend');
+      createLegend(urlChart, 'urlLegend');
+      createLegend(sslChart, 'sslLegend');
+    }
+
+    loadDashboardData().catch((error) => {
+      console.error(error);
+      $('summaryCards').innerHTML = '<div class="dim">Unable to load dashboard data.</div>';
+      $('flow').innerHTML = '<span class="dim">Unable to load dashboard data.</span>';
+      $('recentConnections').innerHTML = '<tr><td colspan="8" class="dim">No data available.</td></tr>';
+    });
+
+    $('recentPrevBtn').addEventListener('click', () => {
+      loadRecentConnections(recentConnectionsPage - 1).catch(console.error);
+    });
+
+    $('recentNextBtn').addEventListener('click', () => {
+      loadRecentConnections(recentConnectionsPage + 1).catch(console.error);
+    });
+  </script>
+</body>
+</html>
